@@ -230,8 +230,11 @@ def get_current_location():
 
 def search_location(query):
     """Search for a location by name and return coordinates."""
-    geolocator = Nominatim(user_agent="weather-app-python")
-    location = geolocator.geocode(query)
+    try:
+        geolocator = Nominatim(user_agent="weather-app-python")
+        location = geolocator.geocode(query, timeout=10)
+    except Exception:
+        return None
     if location:
         return location.latitude, location.longitude, location.address
     return None
@@ -291,9 +294,28 @@ def fetch_weather_data(lat, lon):
     }
     try:
         response = requests.get(url, params=params, timeout=10)
-        return response.json()
+        response.raise_for_status()
+        data = response.json()
+        if data.get("error") or "current_weather" not in data or "daily" not in data:
+            return None
+        return data
     except Exception:
         return None
+
+
+def get_current_hour_index(weather_data):
+    """Return the index into the hourly arrays for the current hour.
+
+    Open-Meteo's hourly arrays start at local midnight, so index 0 is
+    00:00, not now. Match the current_weather timestamp to its hour.
+    """
+    hourly_times = weather_data.get("hourly", {}).get("time", [])
+    current_time = weather_data.get("current_weather", {}).get("time", "")
+    hour_prefix = current_time[:13]  # "YYYY-MM-DDTHH"
+    for i, t in enumerate(hourly_times):
+        if t.startswith(hour_prefix):
+            return i
+    return 0
 
 
 def get_stylesheet(dark_mode=False):
@@ -518,6 +540,7 @@ def create_details_card(weather_data):
     """Create the weather details card widget."""
     daily = weather_data["daily"]
     hourly = weather_data["hourly"]
+    hour = get_current_hour_index(weather_data)
 
     card = QFrame()
     card.setObjectName("card")
@@ -537,10 +560,10 @@ def create_details_card(weather_data):
     card_layout.addWidget(card_title)
 
     details_data = [
-        ("Humidity", f"{hourly['relative_humidity_2m'][0]}%"),
-        ("Wind", f"{hourly['wind_speed_10m'][0]} km/h"),
+        ("Humidity", f"{hourly['relative_humidity_2m'][hour]}%"),
+        ("Wind", f"{hourly['wind_speed_10m'][hour]} km/h"),
         ("UV Index", f"{daily['uv_index_max'][0]}"),
-        ("Rainfall", f"{hourly['precipitation'][0]} mm"),
+        ("Rainfall", f"{hourly['precipitation'][hour]} mm"),
         ("Precipitation", f"{daily['precipitation_probability_max'][0]}%"),
         ("Sunrise", daily['sunrise'][0].split('T')[1]),
         ("Sunset", daily['sunset'][0].split('T')[1])
@@ -571,7 +594,7 @@ def get_clothing_suggestions(weather_data):
     hourly = weather_data["hourly"]
 
     temp = weather["temperature"]
-    wind_speed = hourly["wind_speed_10m"][0]
+    wind_speed = hourly["wind_speed_10m"][get_current_hour_index(weather_data)]
     precipitation_chance = daily["precipitation_probability_max"][0]
     uv_index = daily["uv_index_max"][0]
 
@@ -793,6 +816,7 @@ class WeatherApp(QWidget):
         self.is_dark_mode = False
         self.sunrise = None
         self.sunset = None
+        self.utc_offset_seconds = None  # Selected location's UTC offset
         self.use_fahrenheit = False  # Temperature unit preference
         self.setStyleSheet(get_stylesheet(self.is_dark_mode))
 
@@ -1008,11 +1032,15 @@ class WeatherApp(QWidget):
         if not self.sunrise or not self.sunset:
             return
 
-        from datetime import datetime
+        from datetime import datetime, timedelta, timezone
 
         try:
-            # Get current time in same format as API (ISO format)
-            now = datetime.now()
+            # Sunrise/sunset are in the selected location's local time,
+            # so compare against that location's clock, not this PC's.
+            if self.utc_offset_seconds is not None:
+                now = datetime.now(timezone.utc) + timedelta(seconds=self.utc_offset_seconds)
+            else:
+                now = datetime.now()
             current_time = now.strftime("%Y-%m-%dT%H:%M")
 
             # Compare with sunrise/sunset
@@ -1217,6 +1245,7 @@ class WeatherApp(QWidget):
         # Store sunrise/sunset for theme switching
         self.sunrise = daily.get("sunrise", [None])[0]
         self.sunset = daily.get("sunset", [None])[0]
+        self.utc_offset_seconds = weather_data.get("utc_offset_seconds")
 
         # Check and apply theme based on time
         self.check_theme()
@@ -1308,18 +1337,23 @@ class WeatherApp(QWidget):
         if len(query) < 2:
             return
 
-        # Cancel any existing worker
-        if hasattr(self, 'suggestion_worker') and self.suggestion_worker.isRunning():
-            self.suggestion_worker.terminate()
-            self.suggestion_worker.wait()
+        # Start a new worker. Older workers are left to finish on their own
+        # (terminating a thread mid-request can crash Python); their
+        # results are ignored if the query has changed since.
+        if not hasattr(self, 'suggestion_workers'):
+            self.suggestion_workers = []
+        # Drop references to workers whose threads have fully exited
+        self.suggestion_workers = [w for w in self.suggestion_workers if w.isRunning()]
+        worker = SuggestionWorker(query)
+        worker.finished.connect(
+            lambda suggestions, q=query: self.on_suggestions_received(suggestions, q))
+        self.suggestion_workers.append(worker)
+        worker.start()
 
-        # Start new worker thread
-        self.suggestion_worker = SuggestionWorker(query)
-        self.suggestion_worker.finished.connect(self.on_suggestions_received)
-        self.suggestion_worker.start()
-
-    def on_suggestions_received(self, suggestions):
+    def on_suggestions_received(self, suggestions, query=None):
         """Handle suggestions received from worker thread."""
+        if query is not None and query != self.search_input.text().strip():
+            return  # Stale result for an older query
         self.location_cache.clear()
 
         display_names = []
