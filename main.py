@@ -14,11 +14,12 @@ import subprocess
 import tempfile
 from geopy.geocoders import Nominatim
 from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QLabel,
-                              QHBoxLayout, QFrame, QGraphicsDropShadowEffect,
+                              QHBoxLayout, QFrame,
                               QLineEdit, QCompleter, QListView, QScrollArea,
                               QSystemTrayIcon, QMenu, QMessageBox)
 from PyQt6.QtCore import Qt, QSize, QTimer, QStringListModel, QThread, pyqtSignal, QPropertyAnimation, QEasingCurve
-from PyQt6.QtGui import QColor, QIcon, QAction, QPixmap, QPainter, QFont
+from PyQt6.QtGui import (QColor, QIcon, QAction, QPixmap, QPainter, QFont,
+                         QLinearGradient, QRadialGradient)
 from PyQt6.QtSvgWidgets import QSvgWidget
 
 # App info
@@ -318,221 +319,149 @@ def get_current_hour_index(weather_data):
     return 0
 
 
-def get_stylesheet(dark_mode=False):
-    """Return the Material Design 3 stylesheet."""
+GLASS_FONT = "'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', sans-serif"
+
+
+def get_sky_colors(weathercode=None, dark_mode=False):
+    """Return (top, bottom) background gradient colors for the conditions."""
     if dark_mode:
-        # Dark mode colors
-        return """
-            QWidget#main {
-                background-color: #1a1a2e;
-            }
-            QLabel {
-                font-family: 'Roboto', 'Segoe UI', sans-serif;
-                color: #e6e1e5;
-            }
-            QLabel#location {
-                font-size: 18px;
-                font-weight: 400;
-                color: #e6e1e5;
-            }
-            QLabel#condition {
-                font-size: 14px;
-                font-weight: 400;
-                color: #cac4d0;
-            }
-            QLabel#temperature {
-                font-size: 48px;
-                font-weight: 300;
-                color: #e6e1e5;
-            }
-            QLabel#minmax {
-                font-size: 14px;
-                font-weight: 500;
-                color: #cac4d0;
-            }
-            QFrame#card {
-                background-color: #2d2d44;
-                border-radius: 20px;
-            }
-            QLabel#cardTitle {
-                font-size: 12px;
-                font-weight: 500;
-                color: #cac4d0;
-                padding-bottom: 4px;
-            }
-            QLabel#detailLabel {
-                font-size: 12px;
-                font-weight: 400;
-                color: #cac4d0;
-            }
-            QLabel#detailValue {
-                font-size: 12px;
-                font-weight: 500;
-                color: #e6e1e5;
-            }
-            QFrame#searchBar {
-                background-color: #2d2d44;
-                border-radius: 22px;
-            }
-            QLineEdit#searchInput {
-                font-family: 'Roboto', 'Segoe UI', sans-serif;
-                font-size: 14px;
-                padding: 0px;
-                border: none;
-                background-color: transparent;
-                color: #e6e1e5;
-            }
-            QLineEdit#searchInput:focus {
-                outline: none;
-            }
-            QLabel#searchIcon {
-                color: #cac4d0;
-                font-size: 18px;
-            }
-            QListView {
-                font-family: 'Roboto', 'Segoe UI', sans-serif;
-                font-size: 14px;
-                background-color: #2d2d44;
-                border: 1px solid #49454f;
-                border-radius: 4px;
-                padding: 4px 0;
-                outline: none;
-                margin-top: 4px;
-            }
-            QListView::item {
-                padding: 14px 16px;
-                color: #e6e1e5;
-                border: none;
-                min-height: 24px;
-            }
-            QListView::item:hover {
-                background-color: #3d3d5c;
-            }
-            QListView::item:selected {
-                background-color: #4a4458;
-                color: #e6e1e5;
-            }
-            QFrame#forecastCard {
-                background-color: #2d2d44;
-                border-radius: 20px;
-            }
-            QLabel#forecastDay {
-                font-size: 10px;
-                font-weight: 500;
-                color: #cac4d0;
-            }
-            QLabel#forecastTemp {
-                font-size: 12px;
-                font-weight: 500;
-                color: #e6e1e5;
-            }
-        """
+        if weathercode is not None and weathercode >= 51:
+            return "#0b1220", "#263349"   # Stormy night
+        return "#0a1030", "#2c3e74"       # Clear night
+    if weathercode is None or weathercode <= 1:
+        return "#2f80ed", "#8fd3fe"       # Clear sky
+    if weathercode <= 3:
+        return "#4f7cac", "#a9c3dc"       # Cloudy
+    if weathercode in (45, 48):
+        return "#7d8a99", "#c4ccd4"       # Fog
+    if weathercode >= 95:
+        return "#2e3448", "#5f6b85"       # Thunderstorm
+    if weathercode in (71, 73, 75, 77, 85, 86):
+        return "#6f8fb3", "#d7e3f0"       # Snow
+    return "#3d5370", "#7d93ad"           # Rain / drizzle
+
+
+def get_stylesheet(dark_mode=False):
+    """Return the Liquid Glass stylesheet.
+
+    Panels are translucent white "glass" over the sky gradient painted by
+    WeatherApp.paintEvent, with a brighter top rim acting as a specular
+    highlight. Night mode tones the glass down rather than switching to
+    solid dark surfaces.
+    """
+    if dark_mode:
+        glass_top, glass_bottom = "rgba(255, 255, 255, 34)", "rgba(255, 255, 255, 14)"
+        rim, rim_top = "rgba(255, 255, 255, 40)", "rgba(255, 255, 255, 110)"
+        popup_bg, popup_hover, popup_sel = "#1c2540", "#2a3558", "#34416b"
     else:
-        # Light mode colors
-        return """
-            QWidget#main {
-                background-color: #f6f6f6;
-            }
-            QLabel {
-                font-family: 'Roboto', 'Segoe UI', sans-serif;
-                color: #1d1b20;
-            }
-            QLabel#location {
-                font-size: 18px;
-                font-weight: 400;
-                color: #1d1b20;
-            }
-            QLabel#condition {
-                font-size: 14px;
-                font-weight: 400;
-                color: #49454f;
-            }
-            QLabel#temperature {
-                font-size: 48px;
-                font-weight: 300;
-                color: #1d1b20;
-            }
-            QLabel#minmax {
-                font-size: 14px;
+        glass_top, glass_bottom = "rgba(255, 255, 255, 80)", "rgba(255, 255, 255, 32)"
+        rim, rim_top = "rgba(255, 255, 255, 70)", "rgba(255, 255, 255, 190)"
+        popup_bg, popup_hover, popup_sel = "#3a5f8f", "#4a72a6", "#5a84bb"
+
+    glass_panel = f"""
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 {glass_top}, stop:1 {glass_bottom});
+                border: 1px solid {rim};
+                border-top-color: {rim_top};
+    """
+
+    return f"""
+            QLabel {{
+                font-family: {GLASS_FONT};
+                color: #ffffff;
+                background: transparent;
+            }}
+            QLabel#location {{
+                font-size: 22px;
                 font-weight: 500;
-                color: #49454f;
-            }
-            QFrame#card {
-                background-color: #ffffff;
-                border-radius: 20px;
-            }
-            QLabel#cardTitle {
-                font-size: 12px;
+            }}
+            QLabel#condition {{
+                font-size: 15px;
                 font-weight: 500;
-                color: #49454f;
+                color: rgba(255, 255, 255, 215);
+            }}
+            QLabel#temperature {{
+                font-size: 76px;
+                font-weight: 200;
+            }}
+            QLabel#minmax {{
+                font-size: 15px;
+                font-weight: 500;
+                color: rgba(255, 255, 255, 215);
+            }}
+            QFrame#card, QFrame#forecastCard {{
+                {glass_panel}
+                border-radius: 24px;
+            }}
+            QLabel#cardTitle {{
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 1px;
+                color: rgba(255, 255, 255, 165);
                 padding-bottom: 4px;
-            }
-            QLabel#detailLabel {
-                font-size: 12px;
+            }}
+            QLabel#detailLabel {{
+                font-size: 13px;
                 font-weight: 400;
-                color: #49454f;
-            }
-            QLabel#detailValue {
-                font-size: 12px;
-                font-weight: 500;
-                color: #1d1b20;
-            }
-            QFrame#searchBar {
-                background-color: #e6e0e9;
+                color: rgba(255, 255, 255, 200);
+            }}
+            QLabel#detailValue {{
+                font-size: 13px;
+                font-weight: 600;
+            }}
+            QFrame#searchBar {{
+                {glass_panel}
                 border-radius: 22px;
-            }
-            QLineEdit#searchInput {
-                font-family: 'Roboto', 'Segoe UI', sans-serif;
-                font-size: 14px;
+            }}
+            QLineEdit#searchInput {{
+                font-family: {GLASS_FONT};
+                font-size: 15px;
                 padding: 0px;
                 border: none;
-                background-color: transparent;
-                color: #1d1b20;
-            }
-            QLineEdit#searchInput:focus {
-                outline: none;
-            }
-            QLabel#searchIcon {
-                color: #49454f;
-                font-size: 18px;
-            }
-            QListView {
-                font-family: 'Roboto', 'Segoe UI', sans-serif;
+                background: transparent;
+                color: #ffffff;
+                selection-background-color: rgba(255, 255, 255, 90);
+            }}
+            QLabel#searchIcon {{
+                font-size: 16px;
+                color: rgba(255, 255, 255, 200);
+            }}
+            QListView {{
+                font-family: {GLASS_FONT};
                 font-size: 14px;
-                background-color: #f3edf7;
-                border: 1px solid #cac4d0;
-                border-radius: 4px;
-                padding: 4px 0;
+                background-color: {popup_bg};
+                border: 1px solid rgba(255, 255, 255, 60);
+                border-radius: 12px;
+                padding: 4px;
                 outline: none;
-                margin-top: 4px;
-            }
-            QListView::item {
-                padding: 14px 16px;
-                color: #1d1b20;
+            }}
+            QListView::item {{
+                padding: 12px 14px;
+                color: #ffffff;
                 border: none;
+                border-radius: 8px;
                 min-height: 24px;
-            }
-            QListView::item:hover {
-                background-color: #e7e0ec;
-            }
-            QListView::item:selected {
-                background-color: #d0bcff;
-                color: #21005d;
-            }
-            QFrame#forecastCard {
-                background-color: #ffffff;
-                border-radius: 20px;
-            }
-            QLabel#forecastDay {
-                font-size: 10px;
-                font-weight: 500;
-                color: #49454f;
-            }
-            QLabel#forecastTemp {
+            }}
+            QListView::item:hover {{
+                background-color: {popup_hover};
+            }}
+            QListView::item:selected {{
+                background-color: {popup_sel};
+                color: #ffffff;
+            }}
+            QLabel#forecastDay {{
+                font-size: 12px;
+                font-weight: 600;
+            }}
+            QLabel#forecastTemp {{
+                font-size: 13px;
+                font-weight: 600;
+            }}
+            QLabel#forecastLow {{
                 font-size: 12px;
                 font-weight: 500;
-                color: #1d1b20;
-            }
+                color: rgba(255, 255, 255, 150);
+            }}
         """
 
 
@@ -545,17 +474,11 @@ def create_details_card(weather_data):
     card = QFrame()
     card.setObjectName("card")
 
-    card_shadow = QGraphicsDropShadowEffect()
-    card_shadow.setBlurRadius(16)
-    card_shadow.setOffset(0, 3)
-    card_shadow.setColor(QColor(0, 0, 0, 30))
-    card.setGraphicsEffect(card_shadow)
-
     card_layout = QVBoxLayout(card)
     card_layout.setContentsMargins(16, 12, 16, 12)
     card_layout.setSpacing(4)
 
-    card_title = QLabel("Weather Details")
+    card_title = QLabel("WEATHER DETAILS")
     card_title.setObjectName("cardTitle")
     card_layout.addWidget(card_title)
 
@@ -666,18 +589,12 @@ def create_forecast_card(weather_data, use_fahrenheit=False):
     card = QFrame()
     card.setObjectName("forecastCard")
 
-    card_shadow = QGraphicsDropShadowEffect()
-    card_shadow.setBlurRadius(16)
-    card_shadow.setOffset(0, 3)
-    card_shadow.setColor(QColor(0, 0, 0, 30))
-    card.setGraphicsEffect(card_shadow)
-
     card_layout = QVBoxLayout(card)
     card_layout.setContentsMargins(12, 10, 12, 10)
     card_layout.setSpacing(6)
 
     # Card title
-    card_title = QLabel("7-Day Forecast")
+    card_title = QLabel("7-DAY FORECAST")
     card_title.setObjectName("cardTitle")
     card_layout.addWidget(card_title)
 
@@ -698,7 +615,7 @@ def create_forecast_card(weather_data, use_fahrenheit=False):
         date_str = daily["time"][i]
         from datetime import datetime
         date_obj = datetime.strptime(date_str, "%Y-%m-%d")
-        day_name = day_names[date_obj.weekday()]
+        day_name = "Today" if i == 0 else day_names[date_obj.weekday()]
 
         # Day label
         day_label = QLabel(day_name)
@@ -710,7 +627,7 @@ def create_forecast_card(weather_data, use_fahrenheit=False):
         weathercode = daily["weathercode"][i]
         icon_path = get_weather_icon(weathercode, is_day=True)
         icon = QSvgWidget(icon_path)
-        icon.setFixedSize(24, 24)
+        icon.setFixedSize(28, 28)
         day_layout.addWidget(icon, alignment=Qt.AlignmentFlag.AlignCenter)
 
         # High temp
@@ -719,6 +636,13 @@ def create_forecast_card(weather_data, use_fahrenheit=False):
         temp_label.setObjectName("forecastTemp")
         temp_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         day_layout.addWidget(temp_label)
+
+        # Low temp
+        low_temp = to_display_temp(daily["temperature_2m_min"][i])
+        low_label = QLabel(f"{low_temp}°")
+        low_label.setObjectName("forecastLow")
+        low_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        day_layout.addWidget(low_label)
 
         days_layout.addWidget(day_widget)
 
@@ -778,17 +702,11 @@ def create_clothing_card(weather_data):
     card = QFrame()
     card.setObjectName("card")
 
-    card_shadow = QGraphicsDropShadowEffect()
-    card_shadow.setBlurRadius(16)
-    card_shadow.setOffset(0, 3)
-    card_shadow.setColor(QColor(0, 0, 0, 30))
-    card.setGraphicsEffect(card_shadow)
-
     card_layout = QVBoxLayout(card)
     card_layout.setContentsMargins(16, 12, 16, 12)
     card_layout.setSpacing(3)
 
-    card_title = QLabel("What to Wear")
+    card_title = QLabel("WHAT TO WEAR")
     card_title.setObjectName("cardTitle")
     card_layout.addWidget(card_title)
 
@@ -817,6 +735,7 @@ class WeatherApp(QWidget):
         self.sunrise = None
         self.sunset = None
         self.utc_offset_seconds = None  # Selected location's UTC offset
+        self.weather_code = None  # Current conditions, for the sky gradient
         self.use_fahrenheit = False  # Temperature unit preference
         self.setStyleSheet(get_stylesheet(self.is_dark_mode))
 
@@ -831,16 +750,10 @@ class WeatherApp(QWidget):
         self.main_layout.setContentsMargins(12, 12, 12, 12)
         self.main_layout.setSpacing(0)
 
-        # Search bar (Material Design 3 style)
+        # Search bar (Liquid Glass style)
         search_container = QFrame()
         search_container.setObjectName("searchBar")
         search_container.setFixedHeight(44)
-
-        search_shadow = QGraphicsDropShadowEffect()
-        search_shadow.setBlurRadius(8)
-        search_shadow.setOffset(0, 2)
-        search_shadow.setColor(QColor(0, 0, 0, 25))
-        search_container.setGraphicsEffect(search_shadow)
 
         search_layout = QHBoxLayout(search_container)
         search_layout.setContentsMargins(12, 0, 12, 0)
@@ -866,7 +779,7 @@ class WeatherApp(QWidget):
 
         # Style the popup
         popup = self.completer.popup()
-        popup.setStyleSheet(get_stylesheet())
+        popup.setStyleSheet(get_stylesheet(self.is_dark_mode))
 
         self.search_input.setCompleter(self.completer)
         self.completer.activated.connect(self.on_suggestion_selected)
@@ -886,7 +799,7 @@ class WeatherApp(QWidget):
 
         # Content layout with margins for shadows
         self.content_layout = QVBoxLayout()
-        self.content_layout.setContentsMargins(8, 0, 8, 8)
+        self.content_layout.setContentsMargins(0, 0, 0, 8)
         self.content_layout.setSpacing(0)
         self.main_layout.addLayout(self.content_layout)
 
@@ -1000,6 +913,40 @@ class WeatherApp(QWidget):
             return int(celsius * 9 / 5 + 32)
         return int(celsius)
 
+    def paintEvent(self, event):
+        """Paint the sky gradient and soft light blobs behind the glass."""
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = self.rect()
+        w, h = rect.width(), rect.height()
+
+        top, bottom = get_sky_colors(self.weather_code, self.is_dark_mode)
+        sky = QLinearGradient(0, 0, 0, h)
+        sky.setColorAt(0, QColor(top))
+        sky.setColorAt(1, QColor(bottom))
+        painter.fillRect(rect, sky)
+
+        # Soft glows give the translucent panels something to sit over
+        if self.is_dark_mode:
+            blobs = [(0.85, 0.08, 0.55, QColor(140, 120, 255, 70)),
+                     (0.10, 0.70, 0.60, QColor(60, 140, 255, 50))]
+        else:
+            sunny = self.weather_code is None or self.weather_code <= 2
+            sun_glow = QColor(255, 236, 170, 110) if sunny else QColor(255, 255, 255, 55)
+            blobs = [(0.85, 0.06, 0.55, sun_glow),
+                     (0.05, 0.62, 0.65, QColor(255, 255, 255, 60))]
+        painter.setPen(Qt.PenStyle.NoPen)
+        for cx, cy, radius, color in blobs:
+            r = radius * w
+            glow = QRadialGradient(cx * w, cy * h, r)
+            glow.setColorAt(0, color)
+            transparent = QColor(color)
+            transparent.setAlpha(0)
+            glow.setColorAt(1, transparent)
+            painter.setBrush(glow)
+            painter.drawEllipse(int(cx * w - r), int(cy * h - r), int(2 * r), int(2 * r))
+        painter.end()
+
     def update_tray_icon(self, temperature):
         """Update tray icon to show current temperature."""
         size = 64
@@ -1049,6 +996,7 @@ class WeatherApp(QWidget):
             if should_be_dark != self.is_dark_mode:
                 self.is_dark_mode = should_be_dark
                 self.setStyleSheet(get_stylesheet(self.is_dark_mode))
+                self.update()  # Repaint the sky gradient
                 # Update completer popup style too
                 if hasattr(self, 'completer'):
                     self.completer.popup().setStyleSheet(get_stylesheet(self.is_dark_mode))
@@ -1241,6 +1189,8 @@ class WeatherApp(QWidget):
 
         weather = weather_data["current_weather"]
         daily = weather_data["daily"]
+        self.weather_code = weather.get("weathercode")
+        self.update()  # Repaint the sky for the new conditions
 
         # Store sunrise/sunset for theme switching
         self.sunrise = daily.get("sunrise", [None])[0]
@@ -1276,7 +1226,7 @@ class WeatherApp(QWidget):
         is_day = weather.get("is_day", 1) == 1
         icon_path = get_weather_icon(weather['weathercode'], is_day)
         svg_widget = QSvgWidget(icon_path)
-        svg_widget.setFixedSize(100, 100)
+        svg_widget.setFixedSize(120, 120)
         self.content_layout.addWidget(svg_widget, alignment=Qt.AlignmentFlag.AlignCenter)
 
         self.content_layout.addSpacing(4)

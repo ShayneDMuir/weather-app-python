@@ -18,7 +18,7 @@ No installation required - just run the exe!
 - Current conditions, temperature, min/max
 - Weather details: humidity, wind, UV index, rainfall, sunrise/sunset
 - "What to Wear" clothing suggestions based on conditions
-- Material Design 3 interface
+- iOS-style Liquid Glass interface with condition-based sky backgrounds
 
 ### System Tray
 
