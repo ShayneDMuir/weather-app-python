@@ -75,13 +75,10 @@ Releases are built and published automatically by GitHub Actions
 (`.github/workflows/release.yml`). The in-app updater checks the latest
 GitHub Release, so a new version only reaches users once it is released.
 
-1. Bump `APP_VERSION` in `main.py` (e.g. `1.2.6`) and merge to `master`.
-2. Tag that commit and push the tag:
-   ```bash
-   git checkout master && git pull
-   git tag v1.2.6
-   git push origin v1.2.6
-   ```
-3. The workflow builds `WeatherApp.exe` on Windows and creates the `v1.2.6`
-   release with it attached. It fails without releasing if the tag does not
-   match `APP_VERSION`.
+1. Bump `APP_VERSION` in `main.py` (e.g. `1.2.6`).
+2. Merge that change to `master`.
+
+The workflow sees that `v1.2.6` has no release yet, builds `WeatherApp.exe`
+on Windows and publishes the release (creating the `v1.2.6` tag). Pushes
+that don't change the version do nothing. It can also be started by hand
+from the repository's Actions tab with "Run workflow".
