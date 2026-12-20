@@ -1,36 +1,65 @@
 name: Release
 
-# Builds WeatherApp.exe and publishes it as a GitHub Release whenever a
-# version tag (e.g. v1.2.6) is pushed. The in-app updater reads the latest
-# release, so this is what delivers updates to users.
+# Publishes WeatherApp.exe as a GitHub Release whenever master has an
+# APP_VERSION (in main.py) that has not been released yet. The in-app
+# updater reads the latest release, so this is what delivers updates.
+#
+# To ship a new version: bump APP_VERSION and merge to master. That's it.
+# It can also be started by hand from the Actions tab ("Run workflow").
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - master
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+# Never build two releases at once
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      needed: ${{ steps.version.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this APP_VERSION already released?
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' main.py)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read APP_VERSION from main.py"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" >/dev/null 2>&1; then
+            echo "v$version is already released; nothing to do."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$version has no release yet; building it."
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-release:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-
-      - name: Check tag matches APP_VERSION
-        shell: bash
-        run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          app_version=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' main.py)
-          echo "Tag: $tag_version  APP_VERSION: $app_version"
-          if [ "$tag_version" != "$app_version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match APP_VERSION $app_version in main.py. Bump APP_VERSION first, or the app will keep offering this update."
-            exit 1
-          fi
 
       - name: Install dependencies
         run: |
@@ -45,6 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/WeatherApp.exe \
-            --title "$GITHUB_REF_NAME" \
+          gh release create "v$VERSION" dist/WeatherApp.exe \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
             --generate-notes
