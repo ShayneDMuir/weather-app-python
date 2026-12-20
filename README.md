@@ -68,3 +68,20 @@ pyinstaller WeatherApp.spec
 ```
 
 The executable will be in the `dist/` folder.
+
+### Publishing a release
+
+Releases are built and published automatically by GitHub Actions
+(`.github/workflows/release.yml`). The in-app updater checks the latest
+GitHub Release, so a new version only reaches users once it is released.
+
+1. Bump `APP_VERSION` in `main.py` (e.g. `1.2.6`) and merge to `master`.
+2. Tag that commit and push the tag:
+   ```bash
+   git checkout master && git pull
+   git tag v1.2.6
+   git push origin v1.2.6
+   ```
+3. The workflow builds `WeatherApp.exe` on Windows and creates the `v1.2.6`
+   release with it attached. It fails without releasing if the tag does not
+   match `APP_VERSION`.

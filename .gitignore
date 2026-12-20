@@ -34,7 +34,6 @@ htmlcov/
 Thumbs.db
 
 # PyInstaller
-*.spec
 upx/
 upx.zip
 
